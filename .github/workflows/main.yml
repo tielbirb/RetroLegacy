@@ -1,0 +1,82 @@
+name: build
+
+# Extracts the project zip (if the repo holds one), builds the mod, and publishes a release on v* tags.
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Separate workflow: .github/workflows/natives.yml
+  natives:
+    uses: ./.github/workflows/natives.yml
+    permissions:
+      contents: read
+
+  mod:
+    needs: natives
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write   # needed to attach the jar to a GitHub Release
+    steps:
+      - uses: actions/checkout@v4
+
+      # Use the repo as-is if it has build.gradle, otherwise extract the zip in the repo root.
+      - name: Find or extract the project
+        shell: bash
+        run: |
+          if [ -f build.gradle ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          else
+            ZIP="$(ls RetroLegacy.zip 2>/dev/null || ls ./*.zip 2>/dev/null | head -n1)"
+            [ -n "$ZIP" ] || { echo "No build.gradle and no .zip in the repo root" >&2; exit 1; }
+            echo "Extracting $ZIP"
+            mkdir -p project && unzip -q "$ZIP" -d project
+            GRADLE="$(find project -name build.gradle | head -n1)"
+            [ -n "$GRADLE" ] || { echo "No build.gradle inside $ZIP" >&2; exit 1; }
+            echo "PROJECT_DIR=$(dirname "$GRADLE")" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: natives-linux
+          path: ${{ env.PROJECT_DIR }}/src/main/resources/assets/retro64legacy/binary/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: natives-windows
+          path: ${{ env.PROJECT_DIR }}/src/main/resources/assets/retro64legacy/binary/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: natives-android
+          path: ${{ env.PROJECT_DIR }}/src/main/resources/assets/retro64legacy/binary/android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 8
+
+      - name: Install Gradle 4.9 (ForgeGradle 2.3 needs it)
+        run: |
+          curl -sSL https://services.gradle.org/distributions/gradle-4.9-bin.zip -o gradle.zip
+          unzip -q gradle.zip -d "$HOME"
+          echo "$HOME/gradle-4.9/bin" >> "$GITHUB_PATH"
+
+      - name: Build mod
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle setupCIWorkspace build --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Retro64Legacy-1.12.2
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
+
+      # Push a tag like v1.0.0 and the jar is attached to a GitHub Release automatically.
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.PROJECT_DIR }}/build/libs/*.jar
+          generate_release_notes: true
+          
