@@ -1,0 +1,88 @@
+name: natives
+
+# Builds the libsm64 native libraries (Linux, Windows, Android arm64) as artifacts.
+# Reusable: build.yml calls this, and you can also run it by hand from the Actions tab.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+env:
+  LIBSM64_REPO: https://github.com/Retro64Mod/libsm64-retro64.git
+  LIBSM64_REF: 7afa8ed60c539653d37ce99c987ac23a0f6e2ee3
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Get libsm64-retro64
+        run: |
+          git clone "$LIBSM64_REPO" lib
+          cd lib && git checkout "$LIBSM64_REF"
+      - name: Install build deps
+        run: sudo apt-get update && sudo apt-get install -y build-essential python3 libsdl2-dev libasound2-dev libpulse-dev
+      - name: Build libsm64.so
+        working-directory: lib
+        run: make lib -j"$(nproc)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives-linux
+          path: lib/dist/libsm64.so
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            make
+            python
+            mingw-w64-x86_64-gcc
+      - name: Get libsm64-retro64
+        run: |
+          git clone "$LIBSM64_REPO" lib
+          cd lib && git checkout "$LIBSM64_REF"
+      - name: Build sm64.dll
+        working-directory: lib
+        run: make lib -j4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives-windows
+          path: lib/dist/sm64.dll
+
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      # The Android build script lives in the project. If the project is a zip in the repo, extract it.
+      - name: Find or extract the project
+        shell: bash
+        run: |
+          if [ -f build.gradle ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          else
+            ZIP="$(ls RetroLegacy.zip 2>/dev/null || ls ./*.zip 2>/dev/null | head -n1)"
+            [ -n "$ZIP" ] || { echo "No build.gradle and no .zip in the repo root" >&2; exit 1; }
+            mkdir -p project && unzip -q "$ZIP" -d project
+            GRADLE="$(find project -name build.gradle | head -n1)"
+            [ -n "$GRADLE" ] || { echo "No build.gradle inside $ZIP" >&2; exit 1; }
+            echo "PROJECT_DIR=$(dirname "$GRADLE")" >> "$GITHUB_ENV"
+          fi
+      - name: Get libsm64-retro64
+        run: |
+          git clone "$LIBSM64_REPO" lib
+          cd lib && git checkout "$LIBSM64_REF"
+      - name: Build libsm64.so for Android arm64
+        run: |
+          chmod +x "$PROJECT_DIR/scripts/build-android.sh"
+          "$PROJECT_DIR/scripts/build-android.sh" lib dist-android/libsm64.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives-android
+          path: dist-android/libsm64.so
+          
