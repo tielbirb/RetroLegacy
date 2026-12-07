@@ -11,7 +11,7 @@ on:
 jobs:
   # Separate workflow: .github/workflows/natives.yml
   natives:
-    uses: ./.github/workflows/natives.yml
+    uses: ./.github/workflows/Natives.yml
     permissions:
       contents: read
 
