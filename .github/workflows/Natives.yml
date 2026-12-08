@@ -47,6 +47,12 @@ jobs:
         run: |
           git clone "$LIBSM64_REPO" lib
           cd lib && git checkout "$LIBSM64_REF"
+      # MSYS2's GCC 14+ turns old-C mistakes in the SM64 code into hard errors; make them warnings again.
+      - name: Patch Makefile for newer GCC
+        working-directory: lib
+        run: |
+          sed -i 's/^CFLAGS  := -g0/CFLAGS  := -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types -g0/' Makefile
+          grep -n '^CFLAGS  :=' Makefile
       - name: Build sm64.dll
         working-directory: lib
         run: make lib -j4
